@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Rent & Electricity Billing</title>
+  <style>
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 20px; background-color: #f4f7f6; }
+    h2 { color: #2c3e50; text-align: center; }
+    
+    .container { max-width: 1200px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    
+    /* Quick Entry Section */
+    .quick-entry { 
+      background: #fdf9e7; 
+      padding: 15px; 
+      border-radius: 8px; 
+      margin-bottom: 20px; 
+      display: flex; 
+      align-items: center; 
+      justify-content: center; 
+      gap: 15px;
+      border: 1px solid #f1c40f;
+    }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; background: white; }
+    th, td { border: 1px solid #dfe6e9; padding: 10px; text-align: center; }
+    th { background-color: #3498db; color: white; }
+    tr:nth-child(even) { background-color: #f9f9f9; }
+    tr:hover { background-color: #f1f7ff; }
+    
+    input { width: 80px; padding: 5px; border: 1px solid #ccc; border-radius: 4px; text-align: center; }
+    input:focus { border-color: #3498db; outline: none; box-shadow: 0 0 5px rgba(52,152,219,0.3); }
+
+    .button-group { margin-top: 20px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    button { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.3s; }
+    
+    .btn-calc { background: #27ae60; color: white; }
+    .btn-calc:hover { background: #219150; }
+    
+    .btn-water { background: #f39c12; color: white; }
+    .btn-water:hover { background: #d35400; }
+    
+    .btn-next { background: #3498db; color: white; }
+    .btn-next:hover { background: #2980b9; }
+    
+    .btn-reset { background: #e74c3c; color: white; }
+    .btn-reset:hover { background: #c0392b; }
+
+    .summary { margin-top: 30px; padding: 15px; background: #ecf0f1; border-radius: 8px; display: flex; justify-content: space-around; }
+    .summary p { font-size: 1.1em; color: #2c3e50; }
+    .summary span { font-weight: bold; color: #2980b9; }
+
+    @media print {
+      .button-group, .quick-entry { display: none; }
+      body { background: white; }
+      .container { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h2>Monthly Rent & Electricity Calculator</h2>
+
+  <div class="quick-entry">
+    <strong>Bulk Water Entry:</strong>
+    <input type="number" id="bulkWaterInput" placeholder="Total Units (e.g. 14)">
+    <button class="btn-water" onclick="distributeWater()">Distribute Water Units</button>
+    <small>(Divides total units by 14 rooms)</small>
+  </div>
+
+  <table id="billingTable">
+    <thead>
+      <tr>
+        <th>Room</th>
+        <th>Old Reading</th>
+        <th>New Reading</th>
+        <th>Units Used</th>
+        <th>Water Units</th>
+        <th>Total Units</th>
+        <th>Rate</th>
+        <th>Elec. Amt</th>
+        <th>Rent</th>
+        <th>Total</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody">
+      </tbody>
+  </table>
+
+  <div class="button-group">
+    <button class="btn-calc" onclick="calculateAll()">Calculate & Save</button>
+    <button class="btn-next" onclick="startNewMonth()">Start New Month</button>
+    <button class="btn-next" style="background:#9b59b6" onclick="window.print()">Print Report</button>
+    <button class="btn-reset" onclick="resetEverything()">Reset All Data</button>
+  </div>
+
+  <div class="summary">
+    <p>Electricity Total: <span id="elecTotal">0.00</span></p>
+    <p>Rent Total: <span id="rentTotal">0.00</span></p>
+    <p>Grand Total: <span id="grandTotal">0.00</span></p>
+  </div>
+</div>
+
+<script>
+  const roomConfig = [
+    { id: "A1", rent: 4800, rate: 8 }, { id: "A2", rent: 5000, rate: 8 },
+    { id: "A3", rent: 5000, rate: 8 }, { id: "A4", rent: 4800, rate: 9 },
+    { id: "B1", rent: 4500, rate: 8 }, { id: "B2", rent: 4500, rate: 8 },
+    { id: "B3", rent: 4500, rate: 8 }, { id: "B4", rent: 4500, rate: 9 },
+    { id: "C1", rent: 4750, rate: 9 }, { id: "C2", rent: 4750, rate: 9 },
+    { id: "C3", rent: 4500, rate: 9 }, { id: "C4", rent: 4500, rate: 9 },
+    { id: "D1", rent: 4500, rate: 9 }, { id: "D2", rent: 5000, rate: 9 }
+  ];
+
+  const rooms = roomConfig.map(r => r.id);
+
+  const tbody = document.getElementById("tableBody");
+  roomConfig.forEach(room => {
+    const row = `
+      <tr>
+        <td><b>${room.id}</b></td>
+        <td><input type="number" id="old_${room.id}" value="0"></td>
+        <td><input type="number" id="new_${room.id}" value="0"></td>
+        <td id="units_${room.id}">0</td>
+        <td><input type="number" id="water_${room.id}" value="1"></td>
+        <td id="totalUnits_${room.id}">0</td>
+        <td><input type="number" id="rate_${room.id}" value="${room.rate}"></td>
+        <td id="elec_${room.id}">0</td>
+        <td><input type="number" id="rent_${room.id}" value="${room.rent}"></td>
+        <td id="total_${room.id}">0</td>
+      </tr>`;
+    tbody.innerHTML += row;
+  });
+
+  // NEW: Function to distribute water units across all rooms
+  function distributeWater() {
+    const totalWater = parseFloat(document.getElementById("bulkWaterInput").value) || 0;
+    const perRoomWater = totalWater / rooms.length;
+    
+    rooms.forEach(room => {
+      // Use toFixed(1) to avoid long decimals like 2.5714...
+      document.getElementById("water_" + room).value = perRoomWater.toFixed(1);
+    });
+    
+    calculateAll(); // Recalculate everything after updating water
+  }
+
+  function calculateRoom(room) {
+    const oldVal = parseFloat(document.getElementById("old_" + room).value) || 0;
+    const newVal = parseFloat(document.getElementById("new_" + room).value) || 0;
+    const water = parseFloat(document.getElementById("water_" + room).value) || 0;
+    const rate = parseFloat(document.getElementById("rate_" + room).value) || 0;
+    const rent = parseFloat(document.getElementById("rent_" + room).value) || 0;
+
+    let units = newVal - oldVal;
+    if (units < 0) units = 0; 
+
+    const totalUnits = units + water;
+    const elecAmount = totalUnits * rate;
+    const total = elecAmount + rent;
+
+    document.getElementById("units_" + room).textContent = units;
+    document.getElementById("totalUnits_" + room).textContent = totalUnits.toFixed(1);
+    document.getElementById("elec_" + room).textContent = elecAmount.toFixed(2);
+    document.getElementById("total_" + room).textContent = total.toFixed(2);
+
+    return { oldVal, newVal, water, rate, rent, elecAmount, total };
+  }
+
+  function calculateAll() {
+    let elecSum = 0, rentSum = 0, grandSum = 0;
+    let savedData = {};
+
+    rooms.forEach(room => {
+      const res = calculateRoom(room);
+      elecSum += res.elecAmount;
+      rentSum += res.rent;
+      grandSum += res.total;
+
+      savedData[room] = {
+        old: res.oldVal, new: res.newVal, water: res.water,
+        rate: res.rate, rent: res.rent
+      };
+    });
+
+    localStorage.setItem("billingData", JSON.stringify(savedData));
+    document.getElementById("elecTotal").textContent = elecSum.toFixed(2);
+    document.getElementById("rentTotal").textContent = rentSum.toFixed(2);
+    document.getElementById("grandTotal").textContent = grandSum.toFixed(2);
+  }
+
+  function startNewMonth() {
+    if (confirm("Move 'New Readings' to 'Old Readings' for a new month?")) {
+      rooms.forEach(room => {
+        document.getElementById("old_" + room).value = document.getElementById("new_" + room).value;
+        document.getElementById("new_" + room).value = 0;
+      });
+      calculateAll();
+    }
+  }
+
+  function resetEverything() {
+    if (confirm("Delete all data?")) {
+      localStorage.removeItem("billingData");
+      location.reload();
+    }
+  }
+
+  function loadSavedData() {
+    const data = JSON.parse(localStorage.getItem("billingData")) || {};
+    rooms.forEach(room => {
+      if (data[room]) {
+        document.getElementById("old_" + room).value = data[room].old;
+        document.getElementById("new_" + room).value = data[room].new;
+        document.getElementById("water_" + room).value = data[room].water;
+        document.getElementById("rate_" + room).value = data[room].rate;
+        document.getElementById("rent_" + room).value = data[room].rent;
+      }
+    });
+    calculateAll();
+  }
+
+  window.onload = loadSavedData;
+</script>
+</body>
+</html>
